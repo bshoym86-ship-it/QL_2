@@ -4,8 +4,6 @@ const http = require('http');
 const assert = require('assert');
 
 const seen = [];
-const graphSeen = [];
-const MOCK_TOKEN = 'EAABmockToken1234567890abcdef';
 let notices = [];
 let createError = false;
 
@@ -14,28 +12,25 @@ const mock = http.createServer((req, res) => {
   req.on('data', c => chunks.push(c));
   req.on('end', () => {
     const body = Buffer.concat(chunks).toString('latin1');
-    if (req.method === 'GET') {
-      const url = new URL(req.url, 'http://mock');
-      // Graph API (called with the extracted token, no cookies)
-      if (url.pathname.startsWith('/v19.0/me/')) {
-        graphSeen.push(url.pathname);
-        if (url.searchParams.get('access_token') !== MOCK_TOKEN) {
-          res.writeHead(400, { 'content-type': 'application/json' });
-          return res.end(JSON.stringify({ error: { message: 'Invalid OAuth access token', code: 190 } }));
-        }
-        res.writeHead(200, { 'content-type': 'application/json' });
-        if (url.pathname === '/v19.0/me/adaccounts') {
-          return res.end(JSON.stringify({ data: [
-            { name: 'Main Ad Account', account_id: '555000111', currency: 'EGP' },
-            { name: 'Second Account', account_id: '555000222', currency: 'USD' },
-          ] }));
-        }
-        return res.end(JSON.stringify({ data: [{ id: '261234567890123', name: 'Main Page' }] }));
+    if (req.method === 'GET' && req.url.startsWith('/v25.0/')) {
+      const u = new URL(req.url, 'http://x');
+      res.writeHead(200, { 'content-type': 'application/json' });
+      if (u.searchParams.get('access_token') !== 'EAABtesttoken1234567890abcdef') {
+        return res.end(JSON.stringify({ error: { code: 190, message: 'Invalid OAuth access token' } }));
       }
+      if (u.pathname.endsWith('/me/adaccounts')) {
+        return res.end(JSON.stringify({ data: [
+          { name: 'Acc One', account_id: '111111111', currency: 'EGP', account_status: 1 },
+          { name: 'Disabled', account_id: '222222222', currency: 'USD', account_status: 2 },
+          { account_id: '333333333', account_status: 1 },
+        ] }));
+      }
+      if (u.pathname.endsWith('/me/accounts')) return res.end(JSON.stringify({ data: [{ name: 'My Page', id: '777777' }] }));
+    }
+    if (req.method === 'GET') {
       if (!/xs=GOOD/.test(req.headers.cookie || '')) { res.writeHead(302, { location: '/login/?next=1' }); return res.end(); }
       res.writeHead(200, { 'content-type': 'text/html' });
-      return res.end('<html>["DTSGInitialData",[],{"token":"NAabc:123"}] ["LSD",[],{"token":"lsdTok"}] "USER_ID":"1000111" '
-        + `<script>window.adAccountTokens={"act_555000111":"${MOCK_TOKEN}"};</script></html>`);
+      return res.end('<html>["DTSGInitialData",[],{"token":"NAabc:123"}] ["LSD",[],{"token":"lsdTok"}] "USER_ID":"1000111" window.adAccountTokens={"x":"EAABtesttoken1234567890abcdef"}</html>');
     }
     const m = body.match(/fb_api_req_friendly_name(?:"\r\n\r\n|=)([A-Za-z]+)/);
     const name = m && m[1];
@@ -69,7 +64,8 @@ function png(w, h) {
 (async () => {
   await new Promise(r => mock.listen(0, '127.0.0.1', r));
   process.env.FB_BASE = `http://127.0.0.1:${mock.address().port}`;
-  process.env.GRAPH_BASE = `http://127.0.0.1:${mock.address().port}`;
+  process.env.FB_ADSMANAGER_BASE = process.env.FB_BASE;
+  process.env.FB_GRAPH_BASE = process.env.FB_BASE;
   process.env.APP_PASSWORD = 'pw-test';
   const app = require('../server');
   const srv = await new Promise(r => { const s = app.listen(0, '127.0.0.1', () => r(s)); });
@@ -105,16 +101,18 @@ function png(w, h) {
   assert.strictEqual(r.status, 400); console.log('expired session ->', (await r.json()).error);
   r = await jpost('/api/connect', { cookies: 'c_user=1000111; xs=GOOD' });
   assert.strictEqual(r.status, 200);
-  const connectJson = await r.json();
-  assert.strictEqual(connectJson.uid, '1000111');
-  // assets via Graph API (original extension's method): token from Ads Manager HTML
-  assert.deepStrictEqual(graphSeen.sort(), ['/v19.0/me/accounts', '/v19.0/me/adaccounts']);
-  assert.strictEqual(connectJson.assets.accounts.length, 2);
-  assert.deepStrictEqual(connectJson.assets.accounts[0], { id: '555000111', name: 'Main Ad Account', currency: 'EGP' });
-  assert.strictEqual(connectJson.assets.accounts[1].currency, 'USD');
-  assert.deepStrictEqual(connectJson.assets.pages, [{ id: '261234567890123', name: 'Main Page' }]);
-  assert.ok(!connectJson.assetsError, 'no assetsError expected: ' + connectJson.assetsError);
-  console.log('assets (graph) ->', JSON.stringify(connectJson.assets));
+  assert.strictEqual((await r.json()).uid, '1000111');
+
+  // assets: dropdown data (active ad accounts + pages) via the extracted token
+  r = await call('/api/assets');
+  assert.strictEqual(r.status, 200);
+  const assets = await r.json();
+  assert.deepStrictEqual(assets.adAccounts.map(a => a.id), ['111111111', '333333333']);
+  assert.strictEqual(assets.adAccounts[0].currency, 'EGP');
+  assert.strictEqual(assets.adAccounts[1].name, 'Ad Account');
+  assert.strictEqual(assets.skippedAccounts, 1);
+  assert.deepStrictEqual(assets.pages, [{ id: '777777', name: 'My Page' }]);
+  console.log('assets ->', assets.adAccounts.length, 'accounts,', assets.pages.length, 'pages');
 
   // bad input
   let b = await boost({ ...params, budget: '0' });

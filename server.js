@@ -119,23 +119,21 @@ app.post('/api/connect', requireAuth, async (req, res) => {
       userAgent: req.body?.userAgent,
     });
     const act = String(req.body?.act || '').replace(/^act_/, '').trim();
+    if (/^\d{6,}$/.test(act)) client.actHint = act;
     const info = await client.bootstrap(/^\d{6,}$/.test(act) ? act : undefined);
     fbClient = client;
-    let assets = null;
-    let assetsError = null;
-    try {
-      const r = await client.fetchAssets(/^\d{6,}$/.test(act) ? act : undefined);
-      assets = { accounts: r.accounts, pages: r.pages };
-      // Don't cache an empty result — the Refresh button must be able to retry.
-      if (assets.accounts.length || assets.pages.length) {
-        client._assets = assets;
-        client._assetsAt = Date.now();
-      }
-      if (r.error) assetsError = r.error;
-    } catch (e) {
-      assetsError = e.message;
-    }
-    res.json({ ok: true, uid: info.uid, hasLsd: info.hasLsd, assets, assetsError });
+    res.json({ ok: true, uid: info.uid, hasLsd: info.hasLsd });
+  } catch (e) {
+    res.status(400).json({ ok: false, error: e.message });
+  }
+});
+
+app.get('/api/assets', requireAuth, async (req, res) => {
+  const client = fbSession();
+  if (!client) return res.status(409).json({ ok: false, error: 'مش متصل بميتا — اتصل أولاً' });
+  try {
+    if (req.query.refresh) await client.getAccessToken(true);
+    res.json({ ok: true, ...(await client.listAssets()) });
   } catch (e) {
     res.status(400).json({ ok: false, error: e.message });
   }
@@ -144,28 +142,6 @@ app.post('/api/connect', requireAuth, async (req, res) => {
 app.post('/api/disconnect', requireAuth, (req, res) => {
   fbClient = null;
   res.json({ ok: true });
-});
-
-// Ad accounts + Pages for the dropdowns (cached 5 min on the Meta session)
-app.get('/api/assets', requireAuth, async (req, res) => {
-  const client = fbSession();
-  if (!client) return res.status(409).json({ ok: false, error: 'مش متصل بميتا — اتصل أولاً' });
-  if (busy) return res.status(409).json({ ok: false, error: 'في عملية شغالة حالياً — استنى تخلص' });
-  if (client._assets && Date.now() - (client._assetsAt || 0) < 5 * 60 * 1000) {
-    return res.json({ ok: true, assets: client._assets });
-  }
-  try {
-    await client.ensureFresh();
-    const r = await client.fetchAssets();
-    const assets = { accounts: r.accounts, pages: r.pages };
-    if (assets.accounts.length || assets.pages.length) {
-      client._assets = assets;
-      client._assetsAt = Date.now();
-    }
-    res.json({ ok: true, assets, assetsError: r.error });
-  } catch (e) {
-    res.status(400).json({ ok: false, error: e.message });
-  }
 });
 
 // ─── Boost (streams NDJSON progress) ────────────────────────────────────────
