@@ -80,6 +80,20 @@ function firstMatch(text, regexes) {
   return null;
 }
 
+/** Same extraction as the extension's background.js (GET_GRAPH_DATA), plus a generic EAA fallback. */
+function extractToken(html) {
+  const m1 = html.match(/window\.adAccountTokens\s*=\s*(\{[^;]+?\});/);
+  if (m1) {
+    try { const v = Object.values(JSON.parse(m1[1]))[0]; if (typeof v === 'string' && v) return v; } catch (_) { /* fall through */ }
+    const inner = m1[1].match(/EAA\w{20,}/);
+    if (inner) return inner[0];
+  }
+  const m2 = html.match(/(EAAB\w{20,})/);
+  if (m2) return m2[1];
+  const m3 = html.match(/(EAA[A-Za-z0-9]{20,})/);
+  return m3 ? m3[1] : null;
+}
+
 function parseGql(raw) {
   const text = String(raw).replace(/^for\s*\(;;\);/, '').trim();
   if (!text) return null;
@@ -148,6 +162,8 @@ class FbClient {
     this.tokensAt = 0;
     this.token = null;
     this.tokenAt = 0;
+    this.bootToken = null;
+    this.actHint = '';
     this.connectedAt = Date.now();
   }
 
@@ -219,6 +235,7 @@ class FbClient {
     if (pageUid && pageUid !== '0' && pageUid !== this.uid) {
       throw new FbError('الكوكيز مش بتطابق حساب واحد (c_user مختلف عن الجلسة الفعلية)');
     }
+    this.bootToken = extractToken(html);
     this.dtsg = dtsg;
     this.lsd = firstMatch(html, [/"LSD",\[\],\{"token":"([^"]+)"/, /name="lsd" value="([^"]+)"/]) || '';
     this.jazoest =
@@ -291,12 +308,13 @@ class FbClient {
   /** GET an HTML page with the session cookies, following same-site redirects. */
   async fetchHtml(startUrl) {
     let url = startUrl;
-    for (let hop = 0; hop < 4; hop++) {
+    for (let hop = 0; hop < 5; hop++) {
       let res;
       try {
         res = await fetch(url, {
           headers: this.headers({
             accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+            'cache-control': 'no-cache',
             'sec-fetch-dest': 'document',
             'sec-fetch-mode': 'navigate',
             'sec-fetch-site': 'none',
@@ -307,50 +325,50 @@ class FbClient {
           signal: AbortSignal.timeout(45000),
         });
       } catch (e) {
-        throw new FbError('تعذر الوصول لميتا: ' + (e.cause?.code || e.message));
+        throw new Error('تعذر الوصول: ' + (e.cause?.code || e.message));
       }
       if (res.status >= 300 && res.status < 400) {
         const loc = res.headers.get('location');
         try { await res.body?.cancel(); } catch (_) { /* ignore */ }
-        if (!loc) break;
+        if (!loc) throw new Error(`HTTP ${res.status} بدون location`);
         const next = new URL(loc, url);
         if (/login|checkpoint|recover|confirmemail/i.test(next.pathname)) {
-          throw new FbError('الجلسة غير صالحة: ميتا حولتك لتسجيل الدخول/checkpoint. جدد الكوكيز.');
+          throw new Error(`اتحولت لـ ${next.pathname} (الجلسة منتهية أو checkpoint)`);
         }
-        if (!this.trustedHost(next)) throw new FbError('تحويل غير متوقع لدومين خارجي');
+        if (!this.trustedHost(next)) throw new Error('تحويل لدومين خارجي');
         url = next.href;
         continue;
       }
-      return res.text();
+      return { status: res.status, url, html: await res.text() };
     }
-    return '';
+    throw new Error('تحويلات كتير');
   }
 
-  /** Same method as the Ads Manager page: window.adAccountTokens, then an EAAB regex. */
+  /** Same method as the extension: Ads Manager HTML -> window.adAccountTokens, then EAAB regex. */
   async getAccessToken(force = false) {
     if (!force && this.token && Date.now() - this.tokenAt < 30 * 60 * 1000) return this.token;
+    const q = this.actHint ? `?act=${encodeURIComponent(this.actHint)}` : '';
     const pages = [
       `${ADSMANAGER_BASE}/adsmanager/manage/campaigns`,
-      `${FB_BASE}/adsmanager/manage/campaigns`,
+      ...(q ? [`${ADSMANAGER_BASE}/adsmanager/manage/campaigns${q}`] : []),
+      `${FB_BASE}/adsmanager/manage/campaigns${q}`,
     ];
-    let token = null;
-    let lastErr = null;
+    const tried = [];
+    let token = this.bootToken || null; // token that was already on the page used for connecting
     for (const url of pages) {
-      let html;
-      try { html = await this.fetchHtml(url); } catch (e) { lastErr = e; continue; }
-      const i = html.indexOf('adAccountTokens');
-      if (i >= 0) {
-        const m = html.slice(i, i + 4000).match(/EAA[A-Za-z0-9]{20,}/);
-        if (m) token = m[0];
-      }
-      if (!token) {
-        const m = html.match(/EAAB[A-Za-z0-9]{20,}/);
-        if (m) token = m[0];
-      }
       if (token) break;
+      const label = new URL(url).host + new URL(url).pathname + (q && url.endsWith(q) ? q : '');
+      try {
+        const r = await this.fetchHtml(url);
+        token = extractToken(r.html);
+        if (!token) tried.push(`${label} → HTTP ${r.status}، ${r.html.length} حرف، مفيش توكن في الصفحة`);
+      } catch (e) {
+        tried.push(`${label} → ${e.message}`);
+      }
     }
     if (!token) {
-      throw lastErr || new FbError('تعذر استخراج Access Token — تأكد إن جلسة فيسبوك مفتوحة والكوكيز صالحة.');
+      console.warn('[assets] token extraction failed:', tried.join(' | '));
+      throw new FbError('تعذر استخراج Access Token — ' + tried.join(' | '));
     }
     this.token = token;
     this.tokenAt = Date.now();
@@ -392,6 +410,7 @@ class FbClient {
 
   /** Active ad accounts (account_status = 1) + pages, using the same token. */
   async listAssets() {
+    await this.getAccessToken();
     const [accs, pgs] = await Promise.all([
       this.graphGet('me/adaccounts?fields=name,account_id,currency,account_status&limit=200'),
       this.graphGet('me/accounts?fields=name,id&limit=200'),

@@ -119,6 +119,7 @@ app.post('/api/connect', requireAuth, async (req, res) => {
       userAgent: req.body?.userAgent,
     });
     const act = String(req.body?.act || '').replace(/^act_/, '').trim();
+    if (/^\d{6,}$/.test(act)) client.actHint = act;
     const info = await client.bootstrap(/^\d{6,}$/.test(act) ? act : undefined);
     fbClient = client;
     res.json({ ok: true, uid: info.uid, hasLsd: info.hasLsd });
