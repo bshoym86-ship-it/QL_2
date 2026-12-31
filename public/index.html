@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Meta Boost — جدولة الإعلانات</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<main class="wrap">
+  <header class="top">
+    <h1>Meta Boost <span class="top-sub">جدولة إعلانات الصفحات</span></h1>
+    <div class="top-right">
+      <span id="chip" class="chip off">غير متصل</span>
+      <button id="btn-logout" class="ghost sm btn-inline hidden" type="button">خروج</button>
+    </div>
+  </header>
+
+  <!-- Login -->
+  <section id="card-login" class="card login-card hidden">
+    <h2>تسجيل الدخول</h2>
+    <label for="app-pass">كلمة المرور</label>
+    <input id="app-pass" type="password" autocomplete="current-password">
+    <button id="btn-login" class="primary">دخول</button>
+    <div id="login-msg" class="msg"></div>
+  </section>
+
+  <div id="app" class="hidden">
+    <!-- Connect -->
+    <section id="card-connect" class="card">
+      <h2>١) الاتصال بحساب ميتا</h2>
+      <p class="hint">الصق كوكيز جلسة فيسبوك (سطر <code>name=value; ...</code> أو JSON مُصدَّر). لازم تحتوي <code>c_user</code> و <code>xs</code>. الكوكيز بتتحفظ في ذاكرة السيرفر بس (مش على القرص) وبتتمسح عند الفصل أو إعادة التشغيل.</p>
+      <label for="f-cookies">الكوكيز</label>
+      <textarea id="f-cookies" rows="2" spellcheck="false" autocomplete="off"></textarea>
+      <div class="row">
+        <div><label for="f-ua">User-Agent (اختياري)</label><input id="f-ua" placeholder="نفس متصفحك اللي سحبت منه الكوكيز"></div>
+        <div><button id="btn-connect" class="primary" type="button">اتصال</button></div>
+      </div>
+      <div id="connect-msg" class="msg"></div>
+    </section>
+
+    <div class="layout">
+      <div class="col-main">
+        <!-- Assets -->
+        <section class="card">
+          <div class="card-head">
+            <h2>٢) الحساب الإعلاني والصفحة</h2>
+            <div class="head-btns">
+              <button id="btn-refresh" class="ghost sm btn-inline hidden" type="button">تحديث القوائم</button>
+              <button id="btn-disconnect" class="ghost sm btn-inline hidden" type="button">فصل ميتا</button>
+            </div>
+          </div>
+          <div class="row">
+            <div>
+              <label for="f-act-sel">الحساب الإعلاني</label>
+              <select id="f-act-sel"></select>
+              <input id="f-act" class="manual-id hidden" inputmode="numeric" placeholder="Ad Account ID يدوياً">
+            </div>
+            <div>
+              <label for="f-page-sel">الصفحة</label>
+              <select id="f-page-sel"></select>
+              <input id="f-page" class="manual-id hidden" inputmode="numeric" placeholder="Page ID يدوياً">
+            </div>
+          </div>
+          <div id="assets-msg" class="msg"></div>
+        </section>
+
+        <!-- Ad form -->
+        <section class="card">
+          <h2>٣) بيانات الإعلان</h2>
+          <div class="row">
+            <div><label for="f-goal">الهدف</label>
+              <select id="f-goal">
+                <option value="1">تفاعل مع المنشور</option>
+                <option value="2">لايكات للصفحة</option>
+                <option value="3">رسائل</option>
+                <option value="4">زيارات موقع (غير مختبر)</option>
+              </select>
+            </div>
+            <div><label for="f-country">الدولة</label><select id="f-country"><option value="">— اختر —</option></select></div>
+          </div>
+          <div class="row">
+            <div><label for="f-saved">أو Saved Audience ID</label><input id="f-saved" inputmode="numeric"></div>
+            <div><label for="f-gender">الجنس</label>
+              <select id="f-gender"><option value="0">الكل</option><option value="1">ذكور</option><option value="2">إناث</option></select>
+            </div>
+          </div>
+          <div class="row">
+            <div><label for="f-amin">السن من</label><input id="f-amin" type="number" min="13" max="65" value="18"></div>
+            <div><label for="f-amax">إلى</label><input id="f-amax" type="number" min="13" max="65" value="65"></div>
+          </div>
+          <div id="row-website" class="hidden"><label for="f-website">رابط الموقع</label><input id="f-website" type="url" dir="ltr" placeholder="https://"></div>
+          <div class="row">
+            <div><label for="f-budget">الميزانية اليومية</label><input id="f-budget" type="number" min="1" step="0.5" value="3"></div>
+            <div><label for="f-currency">العملة (عملة حساب الإعلانات)</label><input id="f-currency" value="USD" maxlength="3" dir="ltr"></div>
+          </div>
+          <div class="row">
+            <div><label for="f-days">عدد الأيام</label><input id="f-days" type="number" min="1" max="90" value="4"></div>
+            <div><label for="f-delay">البدء بعد (دقيقة)</label><input id="f-delay" type="number" min="5" value="60"></div>
+          </div>
+          <label class="check" for="f-cont"><input id="f-cont" type="checkbox"> تشغيل مستمر (بدون تاريخ نهاية، يبدأ فوراً)</label>
+          <label for="f-msg">نص الإعلان</label>
+          <textarea id="f-msg" rows="3" maxlength="2000"></textarea>
+          <label for="f-name">اسم المتجر / العنوان (اختياري)</label>
+          <input id="f-name" maxlength="100">
+          <label class="check" for="f-ignore"><input id="f-ignore" type="checkbox"> تجاهل ملاحظات ميتا قبل الإنشاء وأكمل</label>
+
+          <label>الصور (JPG/PNG — حتى 10، أكتر من صورة = كاروسيل)</label>
+          <input id="f-files" type="file" accept="image/jpeg,image/png" multiple class="hidden">
+          <button id="btn-pick" class="ghost" type="button">اختيار صور</button>
+          <div id="thumbs" class="thumbs"></div>
+        </section>
+      </div>
+
+      <aside class="col-side">
+        <section class="card side-sticky">
+          <h2>معاينة الإعلان</h2>
+          <div id="preview" class="preview"></div>
+          <ul id="summary" class="summary"></ul>
+          <button id="btn-launch" class="primary big" disabled>🚀 جدولة الإعلان</button>
+        </section>
+      </aside>
+    </div>
+
+    <section class="card">
+      <h2>سجل التنفيذ</h2>
+      <div id="log" class="log" aria-live="polite"></div>
+    </section>
+  </div>
+</main>
+<script src="/app.js"></script>
+</body>
+</html>
