@@ -6,6 +6,10 @@ const assert = require('assert');
 const seen = [];
 let notices = [];
 let createError = false;
+const ADS_TOKEN = 'EAABtesttoken1234567890abcdef';
+const CONNECT_TOKEN = 'EAAGconnectpage1234567890abcdef'; // another app's token
+let goodToken = ADS_TOKEN;
+let adsManagerHasToken = true;
 
 const mock = http.createServer((req, res) => {
   const chunks = [];
@@ -15,8 +19,9 @@ const mock = http.createServer((req, res) => {
     if (req.method === 'GET' && req.url.startsWith('/v25.0/')) {
       const u = new URL(req.url, 'http://x');
       res.writeHead(200, { 'content-type': 'application/json' });
-      if (u.searchParams.get('access_token') !== 'EAABtesttoken1234567890abcdef') {
-        return res.end(JSON.stringify({ error: { code: 190, message: 'Invalid OAuth access token' } }));
+      // The token only works together with the session cookies.
+      if (!/xs=GOOD/.test(req.headers.cookie || '') || u.searchParams.get('access_token') !== goodToken) {
+        return res.end(JSON.stringify({ error: { code: 1, message: 'Invalid request.' } }));
       }
       if (u.pathname.endsWith('/me/adaccounts')) {
         return res.end(JSON.stringify({ data: [
@@ -30,7 +35,14 @@ const mock = http.createServer((req, res) => {
     if (req.method === 'GET') {
       if (!/xs=GOOD/.test(req.headers.cookie || '')) { res.writeHead(302, { location: '/login/?next=1' }); return res.end(); }
       res.writeHead(200, { 'content-type': 'text/html' });
-      return res.end('<html>["DTSGInitialData",[],{"token":"NAabc:123"}] ["LSD",[],{"token":"lsdTok"}] "USER_ID":"1000111" window.adAccountTokens={"x":"EAABtesttoken1234567890abcdef"}</html>');
+      const page = token => '<html>["DTSGInitialData",[],{"token":"NAabc:123"}] ["LSD",[],{"token":"lsdTok"}] "USER_ID":"1000111" '
+        + (token ? `window.adAccountTokens={"x":"${token}"};` : '') + '</html>';
+      if (!req.url.startsWith('/adsmanager/')) return res.end(page(CONNECT_TOKEN));
+      // Ads Manager answers the bare URL with a script redirect, not a 30x.
+      if (!req.url.includes('?act=')) {
+        return res.end(`<script>window.location.replace("http:\\/\\/${req.headers.host}\\/adsmanager\\/manage\\/campaigns?act=111111111")</script>`);
+      }
+      return res.end(page(adsManagerHasToken ? ADS_TOKEN : null));
     }
     const m = body.match(/fb_api_req_friendly_name(?:"\r\n\r\n|=)([A-Za-z]+)/);
     const name = m && m[1];
@@ -113,6 +125,16 @@ function png(w, h) {
   assert.strictEqual(assets.skippedAccounts, 1);
   assert.deepStrictEqual(assets.pages, [{ id: '777777', name: 'My Page' }]);
   console.log('assets ->', assets.adAccounts.length, 'accounts,', assets.pages.length, 'pages');
+
+  // no token in Ads Manager -> the connect page's token is still tried
+  adsManagerHasToken = false; goodToken = CONNECT_TOKEN;
+  assert.strictEqual((await call('/api/assets?refresh=1')).status, 200);
+  // a refusal reaches the UI with Meta's error code
+  goodToken = 'none';
+  r = await call('/api/assets?refresh=1');
+  assert.strictEqual(r.status, 400);
+  assert.strictEqual((await r.json()).error, 'Invalid request. (code 1)');
+  adsManagerHasToken = true; goodToken = ADS_TOKEN;
 
   // bad input
   let b = await boost({ ...params, budget: '0' });
